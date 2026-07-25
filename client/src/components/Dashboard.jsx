@@ -6,6 +6,8 @@ import ShipmentTable from './ShipmentTable.jsx';
 import MapView from './MapView.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+
 export default function Dashboard() {
   const [trucks, setTrucks] = useState([]);
   const [selectedTruck, setSelectedTruck] = useState(null);
@@ -29,7 +31,7 @@ export default function Dashboard() {
 
   const fetchTrucks = async () => {
     try {
-      const res = await fetch('/api/trucks');
+      const res = await fetch(`${API_BASE_URL}/api/trucks`);
       const data = await res.json();
       if (data && data.length > 0) {
         setTrucks(data);
@@ -44,7 +46,7 @@ export default function Dashboard() {
 
   const fetchTrucksOnly = async () => {
     try {
-      const res = await fetch('/api/trucks');
+      const res = await fetch(`${API_BASE_URL}/api/trucks`);
       const data = await res.json();
       if (data && data.length > 0) {
         setTrucks(data);
@@ -61,7 +63,7 @@ export default function Dashboard() {
     setDispatchError(null);
 
     try {
-      const res = await fetch('/api/corridor/search', {
+      const res = await fetch(`${API_BASE_URL}/api/corridor/search`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ truckId, maxDetourKm: detourKm }),
@@ -106,7 +108,7 @@ export default function Dashboard() {
     try {
       setActiveOptimizedRoute(null);
       setDispatchResult(null);
-      await fetch('/api/shipments', {
+      await fetch(`${API_BASE_URL}/api/shipments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'seed' }),
@@ -125,7 +127,7 @@ export default function Dashboard() {
     const idempotencyKey = `dispatch-${selectedTruck.id}-${Date.now()}`;
 
     try {
-      const res = await fetch('/api/corridor/dispatch', {
+      const res = await fetch(`${API_BASE_URL}/api/corridor/dispatch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
