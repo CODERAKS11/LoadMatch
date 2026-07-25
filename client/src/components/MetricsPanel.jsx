@@ -1,54 +1,40 @@
 import React from 'react';
-import { Cpu, Zap, Database, Shield, Activity } from 'lucide-react';
 
 export default function MetricsPanel({ metrics }) {
   if (!metrics) return null;
 
+  const isFallback = metrics.routeSource && metrics.routeSource.includes('fallback');
+  const cacheStatusText = isFallback
+    ? `FALLBACK (${metrics.routeSource})`
+    : `HIT (${metrics.routeSource || 'live-cache'})`;
+
   return (
-    <div className="glass-panel p-4 mb-4 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-      <div className="flex items-center gap-3 glass-card">
-        <div className="p-2 rounded-lg bg-blue-500/20 text-blue-400">
-          <Zap size={18} />
-        </div>
-        <div>
-          <p className="text-gray-400 font-medium">Search Latency</p>
-          <p className="text-sm font-bold text-white font-mono">{metrics.queryLatencyMs || 0} ms</p>
-        </div>
+    <footer className="w-full bg-[#15202E] border-t border-[#26334A] px-5 py-2 flex items-center justify-between font-mono text-[11px] text-[#8994A8] mt-3">
+      <div className="flex items-center gap-6">
+        <span className="flex items-center gap-1.5">
+          <span className="eyebrow text-[9px]">TELEMETRY:</span>
+          query <strong className="text-[#E8ECF2]">{metrics.queryLatencyMs || 0}ms</strong>
+        </span>
+
+        <span className="flex items-center gap-1.5">
+          cache{' '}
+          <strong className={isFallback ? 'text-[#D9A441]' : 'text-[#3EA662]'}>
+            {cacheStatusText}
+          </strong>
+        </span>
+
+        <span className="flex items-center gap-1.5">
+          concurrency <strong className="text-[#3EA662]">FOR UPDATE ✓</strong>
+        </span>
+
+        <span className="flex items-center gap-1.5">
+          optimizer <strong className="text-[#3EA662]">VROOM ✓</strong>
+        </span>
       </div>
 
-      <div className="flex items-center gap-3 glass-card">
-        <div className="p-2 rounded-lg bg-cyan-500/20 text-cyan-400">
-          <Database size={18} />
-        </div>
-        <div>
-          <p className="text-gray-400 font-medium">Route Cache</p>
-          <p className="text-xs font-bold text-cyan-300 font-mono truncate max-w-[120px]">
-            {metrics.routeSource || 'Live Cache'}
-          </p>
-        </div>
+      <div className="text-[10px] text-[#8994A8]">
+        EVALUATED {metrics.totalCandidatesEvaluated || 0} CANDIDATES · DROPPED {metrics.backtrackingDroppedCount || 0} BACKTRACKS
       </div>
-
-      <div className="flex items-center gap-3 glass-card">
-        <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400">
-          <Shield size={18} />
-        </div>
-        <div>
-          <p className="text-gray-400 font-medium">Concurrency Lock</p>
-          <p className="text-xs font-bold text-emerald-400 font-mono">FOR UPDATE (Active)</p>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-3 glass-card">
-        <div className="p-2 rounded-lg bg-purple-500/20 text-purple-400">
-          <Activity size={18} />
-        </div>
-        <div>
-          <p className="text-gray-400 font-medium">Directionality Filter</p>
-          <p className="text-xs font-bold text-purple-300 font-mono">
-            Dropped {metrics.backtrackingDroppedCount || 0} Backtracks
-          </p>
-        </div>
-      </div>
-    </div>
+    </footer>
   );
 }

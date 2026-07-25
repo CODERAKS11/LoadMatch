@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS shipments (
     delivery_location_name TEXT,
     weight_kg NUMERIC NOT NULL,
     volume_m3 NUMERIC NOT NULL,
-    assumed_profit NUMERIC NOT NULL,     -- synthetic/assumed value (base_rate_per_km * distance + weight_kg * rate_per_kg)
+    assumed_profit NUMERIC NOT NULL,     -- synthetic proxy value (base_rate * dist + weight * rate_per_kg)
     pickup_window_start TIMESTAMPTZ,
     pickup_window_end TIMESTAMPTZ,
     delivery_deadline TIMESTAMPTZ,
@@ -45,8 +45,8 @@ CREATE TABLE IF NOT EXISTS assignments (
     truck_id UUID REFERENCES trucks(id),
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     idempotency_key TEXT UNIQUE NOT NULL,
-    sequence_position INT,             -- filled in after VROOM validation
-    UNIQUE (shipment_id)               -- a shipment can only ever be assigned once
+    sequence_position INT,
+    UNIQUE (shipment_id)
 );
 
 CREATE TABLE IF NOT EXISTS route_cache (
@@ -56,4 +56,15 @@ CREATE TABLE IF NOT EXISTS route_cache (
     route_geom GEOMETRY(LineString, 4326) NOT NULL,
     fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (origin_name, destination_name)
+);
+
+-- Enterprise Optimization Audit Trail Log Table
+CREATE TABLE IF NOT EXISTS optimization_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    truck_id UUID REFERENCES trucks(id),
+    idempotency_key TEXT NOT NULL,
+    request_payload JSONB NOT NULL,
+    response_payload JSONB NOT NULL,
+    ordered_sequence JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -3,6 +3,7 @@ import { pool, isPostgresAvailable, embeddedDb } from '../db.js';
 import { getCorridor, callVroomWithFallback } from '../services/routingService.js';
 import { scoreShipments } from '../services/scoringService.js';
 import { validateNoLargeGaps } from '../services/spatialService.js';
+import { v4 as uuidv4 } from 'uuid';
 
 const router = express.Router();
 
@@ -155,7 +156,24 @@ router.post('/corridor/dispatch', async (req, res) => {
       await client.query('COMMIT');
 
       // Post-commit external VROOM routing call
-      const vroomResult = await callVroomWithFallback(truckId, lockedShipments);
+      const truckRes = await client.query(`SELECT *, ST_AsGeoJSON(origin_point) as origin_point, ST_AsGeoJSON(destination_point) as destination_point FROM trucks WHERE id = $1`, [truckId]);
+      const truckObj = truckRes.rows[0];
+      const vroomResult = await callVroomWithFallback(truckObj, lockedShipments);
+
+      // Persist optimization audit trail log
+      try {
+        await pool.query(
+          `INSERT INTO optimization_logs (truck_id, idempotency_key, request_payload, response_payload, ordered_sequence)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [
+            truckId,
+            idempotencyKey,
+            JSON.stringify(vroomResult.requestPayload || {}),
+            JSON.stringify(vroomResult.responsePayload || {}),
+            JSON.stringify(vroomResult.orderedWaypoints || []),
+          ]
+        );
+      } catch (logErr) {}
 
       return res.json({
         status: 'success',
@@ -163,6 +181,7 @@ router.post('/corridor/dispatch', async (req, res) => {
         assignedCount: lockedShipments.length,
         assignedShipments: lockedShipments,
         routeOptimization: vroomResult,
+        optimizedRouteGeometry: vroomResult.optimizedRouteGeometry,
       });
     } catch (err) {
       await client.query('ROLLBACK');
@@ -244,7 +263,18 @@ router.post('/corridor/dispatch', async (req, res) => {
     shipmentIds.forEach(id => embeddedDb.locks.delete(id));
 
     // Post-commit VROOM routing optimization
-    const vroomResult = await callVroomWithFallback(truckId, lockedShipments);
+    const vroomResult = await callVroomWithFallback(truck, lockedShipments);
+
+    // Persist optimization audit trail log
+    embeddedDb.optimizationLogs.set(idempotencyKey, {
+      id: uuidv4(),
+      truck_id: truckId,
+      idempotency_key: idempotencyKey,
+      request_payload: vroomResult.requestPayload,
+      response_payload: vroomResult.responsePayload,
+      ordered_sequence: vroomResult.orderedWaypoints,
+      created_at: new Date().toISOString(),
+    });
 
     return res.json({
       status: 'success',
@@ -252,6 +282,7 @@ router.post('/corridor/dispatch', async (req, res) => {
       assignedCount: lockedShipments.length,
       assignedShipments: lockedShipments,
       routeOptimization: vroomResult,
+      optimizedRouteGeometry: vroomResult.optimizedRouteGeometry,
     });
   } catch (err) {
     shipmentIds.forEach(id => embeddedDb.locks.delete(id));

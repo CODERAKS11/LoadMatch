@@ -1,5 +1,5 @@
-import React from 'react';
-import { CheckCircle2, AlertCircle, DollarSign, Weight, Box, MapPin, Send } from 'lucide-react';
+import React, { useState } from 'react';
+import { Send, AlertCircle, CheckCircle2, ArrowRight, Info, Search } from 'lucide-react';
 
 export default function ShipmentTable({
   candidates,
@@ -7,133 +7,201 @@ export default function ShipmentTable({
   onToggleSelect,
   onSelectAll,
   onDispatch,
+  onResetSeed,
   dispatching,
   dispatchResult,
   dispatchError,
 }) {
-  const allSelected = candidates.length > 0 && selectedIds.length === candidates.length;
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterTier, setFilterTier] = useState('all'); // 'all' | 'green' | 'yellow'
+
+  const filteredCandidates = candidates.filter((c) => {
+    if (filterTier === 'green' && c.colorCode !== 'green') return false;
+    if (filterTier === 'yellow' && c.colorCode === 'red') return false;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      return (
+        (c.pickup_location_name || '').toLowerCase().includes(q) ||
+        (c.delivery_location_name || '').toLowerCase().includes(q) ||
+        (c.id || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const selectedCount = selectedIds.length;
 
   return (
-    <div className="glass-panel p-4 flex flex-col h-[calc(100vh-280px)] min-h-[400px]">
-      <div className="flex items-center justify-between pb-3 mb-3 border-b border-gray-800">
+    <div className="console-panel flex flex-col h-[calc(100vh-210px)] min-h-[460px] relative">
+      {/* Panel Section Header */}
+      <div className="p-3 border-b border-[#26334A] flex items-center justify-between bg-[#15202E]">
         <div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
-            Candidate Cargo Recommendations
-            <span className="bg-blue-500/20 text-blue-400 text-xs px-2 py-0.5 rounded-full font-mono">
-              Top {candidates.length} Ranked
-            </span>
-          </h3>
-          <p className="text-xs text-gray-400">
-            Multi-criteria scored by Detour (40%), Assumed Profit (40%), and Capacity Fit (20%).
-          </p>
+          <span className="eyebrow block">RANKED CARGO CANDIDATES</span>
+          <h2 className="font-display font-bold text-sm text-[#E8ECF2]">
+            Corridor Payload Recommendations
+          </h2>
         </div>
 
-        <button
-          onClick={onDispatch}
-          disabled={selectedIds.length === 0 || dispatching}
-          className="btn-success text-sm px-4 py-2"
-        >
-          <Send size={16} />
-          {dispatching ? 'Dispatching...' : `Dispatch Selected (${selectedIds.length})`}
-        </button>
+        {/* Filter Badges & Reset Data Button */}
+        <div className="flex items-center gap-2 font-mono text-[11px]">
+          <button
+            onClick={() => setFilterTier('all')}
+            className={`px-2 py-0.5 rounded border transition-colors ${
+              filterTier === 'all'
+                ? 'bg-[#1C2A3B] border-[#F0C443] text-[#F0C443]'
+                : 'border-[#26334A] text-[#8994A8] hover:text-[#E8ECF2]'
+            }`}
+          >
+            ALL ({candidates.length})
+          </button>
+          <button
+            onClick={() => setFilterTier('green')}
+            className={`px-2 py-0.5 rounded border transition-colors ${
+              filterTier === 'green'
+                ? 'bg-[rgba(62,166,98,0.2)] border-[#3EA662] text-[#3EA662]'
+                : 'border-[#26334A] text-[#8994A8] hover:text-[#E8ECF2]'
+            }`}
+          >
+            GO TIER
+          </button>
+          {onResetSeed && (
+            <button
+              onClick={onResetSeed}
+              title="Reset dataset back to initial 75 candidate shipments"
+              className="px-2 py-0.5 rounded border border-[#F0C443]/40 text-[#F0C443] hover:text-white bg-[#1C2A3B] hover:bg-[#26334A] font-bold transition-all"
+            >
+              RESET DATA
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Feedback Messages */}
+      {/* Filter & Search Toolbar */}
+      <div className="p-2 border-b border-[#26334A] bg-[#0D1420] flex items-center gap-2 text-xs">
+        <div className="relative flex-1">
+          <Search size={13} className="absolute left-2.5 top-2.5 text-[#8994A8]" />
+          <input
+            type="text"
+            placeholder="Filter by city or shipment ID..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full bg-[#15202E] border border-[#26334A] rounded px-8 py-1.5 font-mono text-xs text-[#E8ECF2] placeholder-[#8994A8] focus:outline-none focus:border-[#F0C443]"
+          />
+        </div>
+
+        {candidates.length > 0 && (
+          <button
+            onClick={onSelectAll}
+            className="font-mono text-[11px] text-[#8994A8] hover:text-[#F0C443] px-2 py-1"
+          >
+            {selectedCount === candidates.length ? 'DESELECT ALL' : 'SELECT ALL'}
+          </button>
+        )}
+      </div>
+
+      {/* Feedback Alerts */}
       {dispatchError && (
-        <div className="mb-3 p-3 rounded-lg bg-red-950/60 border border-red-800/80 text-red-200 text-xs flex items-center gap-2">
-          <AlertCircle size={16} className="text-red-400 shrink-0" />
+        <div className="m-3 p-3 rounded bg-[rgba(194,76,76,0.15)] border border-[#C24C4C] text-[#C24C4C] text-xs font-mono flex items-center gap-2">
+          <AlertCircle size={15} className="shrink-0" />
           <span>{dispatchError}</span>
         </div>
       )}
 
       {dispatchResult && (
-        <div className="mb-3 p-3 rounded-lg bg-emerald-950/60 border border-emerald-800/80 text-emerald-200 text-xs flex items-center gap-2">
-          <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+        <div className="m-3 p-3 rounded bg-[rgba(62,166,98,0.15)] border border-[#3EA662] text-[#3EA662] text-xs font-mono flex items-center gap-2">
+          <CheckCircle2 size={15} className="shrink-0" />
           <div>
-            <p className="font-semibold">{dispatchResult.message}</p>
-            <p className="text-[11px] text-emerald-300 opacity-90">
-              Assigned {dispatchResult.assignedCount} cargo items. Route Optimization: {dispatchResult.routeOptimization?.source || 'VROOM'}.
+            <p className="font-bold">{dispatchResult.message}</p>
+            <p className="text-[10px] text-[#8994A8]">
+              Assigned {dispatchResult.assignedCount} cargo items to vehicle.
             </p>
           </div>
         </div>
       )}
 
-      {/* Candidates Table */}
-      <div className="flex-1 overflow-y-auto pr-1">
-        {candidates.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-gray-500 text-sm py-12">
-            <Box size={36} className="mb-2 opacity-40" />
-            No candidates matched within current corridor detour threshold.
+      {/* Candidate Rows Container */}
+      <div className="flex-1 overflow-y-auto divide-y divide-[#26334A]">
+        {filteredCandidates.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center text-[#8994A8] text-xs p-6 text-center font-mono">
+            <Info size={28} className="mb-2 opacity-50" />
+            <p>No shipments fall within current detour radius.</p>
+            <p className="text-[11px] text-[#8994A8] mt-1">Try increasing Max Detour slider.</p>
           </div>
         ) : (
-          <div className="space-y-2">
-            {candidates.map((s) => {
-              const isSelected = selectedIds.includes(s.id);
-              const badgeClass =
-                s.colorCode === 'green'
-                  ? 'badge-green'
-                  : s.colorCode === 'yellow'
-                  ? 'badge-yellow'
-                  : 'badge-red';
+          filteredCandidates.map((c) => {
+            const isSelected = selectedIds.includes(c.id);
 
-              return (
-                <div
-                  key={s.id}
-                  onClick={() => onToggleSelect(s.id)}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                    isSelected
-                      ? 'bg-blue-950/40 border-blue-500/60 shadow-lg shadow-blue-950/20'
-                      : 'bg-gray-900/40 border-gray-800/80 hover:border-gray-700/80 hover:bg-gray-800/30'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => {}} // Handled by parent div onClick
-                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 bg-gray-800 border-gray-700 cursor-pointer"
-                    />
+            const badgeStyle =
+              c.colorCode === 'green'
+                ? 'badge-go'
+                : c.colorCode === 'yellow'
+                ? 'badge-caution'
+                : 'badge-stop';
 
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className={`badge ${badgeClass}`}>
-                          {s.score} SCORE
-                        </span>
-                        <span className="text-xs font-semibold text-gray-200 flex items-center gap-1">
-                          <MapPin size={12} className="text-blue-400" />
-                          {s.pickup_location_name} ➔ {s.delivery_location_name}
-                        </span>
-                      </div>
+            const totalDetour = (c.pickup_detour_km + c.delivery_detour_km).toFixed(1);
 
-                      <div className="flex items-center gap-4 text-xs text-gray-400 font-mono">
-                        <span>
-                          Detour: <strong className="text-gray-300">{(s.pickup_detour_km + s.delivery_detour_km).toFixed(1)} km</strong>
-                        </span>
-                        <span className="flex items-center gap-0.5 text-emerald-400">
-                          <DollarSign size={12} />
-                          <strong>₹{s.assumed_profit.toLocaleString()}</strong>
-                        </span>
-                        <span className="flex items-center gap-0.5 text-purple-300">
-                          <Weight size={12} />
-                          {s.weight_kg} kg
-                        </span>
-                        <span className="flex items-center gap-0.5 text-pink-300">
-                          <Box size={12} />
-                          {s.volume_m3} m³
-                        </span>
-                      </div>
+            return (
+              <div
+                key={c.id}
+                onClick={() => onToggleSelect(c.id)}
+                className={`p-3 transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                  isSelected ? 'selected-candidate-row' : 'hover:bg-[#1C2A3B]'
+                }`}
+              >
+                {/* Left: Checkbox + Square Badge + Route Info */}
+                <div className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onChange={() => {}}
+                    className="mt-1 w-4 h-4 rounded-sm border-[#26334A] bg-[#0D1420] accent-[#F0C443] cursor-pointer"
+                  />
+
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      {/* Square Signal Badge (Signage aesthetic) */}
+                      <span className={`badge-square ${badgeStyle}`}>
+                        {c.score}
+                      </span>
+                      <span className="font-mono text-xs font-semibold text-[#E8ECF2] flex items-center gap-1">
+                        {c.pickup_location_name}
+                        <ArrowRight size={11} className="text-[#8994A8]" />
+                        {c.delivery_location_name}
+                      </span>
+                    </div>
+
+                    <div className="font-mono text-[11px] text-[#8994A8] flex items-center gap-3">
+                      <span>ID: <strong className="text-[#E8ECF2]">SH-{c.id.substring(0, 4)}</strong></span>
+                      <span>DETOUR: <strong className="text-[#E8ECF2]">+{totalDetour}km</strong></span>
+                      <span>PAYLOAD: <strong className="text-[#E8ECF2]">{c.weight_kg}kg / {c.volume_m3}m³</strong></span>
                     </div>
                   </div>
                 </div>
-              );
-            })}
-          </div>
+
+                {/* Right: Assumed Profit Waybill Display */}
+                <div className="text-right font-mono">
+                  <div className="text-xs font-bold text-[#3EA662]">
+                    ₹{c.assumed_profit?.toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-[#8994A8]">PROFIT PROXY</div>
+                </div>
+              </div>
+            );
+          })
         )}
       </div>
 
-      <div className="pt-2 mt-2 border-t border-gray-800/80 text-[11px] text-gray-500 flex justify-between">
-        <span>* assumed_profit is a synthetic proxy formula based on distance and payload weight.</span>
-        <span>{selectedIds.length} selected</span>
+      {/* Sticky Bottom Dispatch Action CTA */}
+      <div className="p-3 border-t border-[#26334A] bg-[#15202E] sticky bottom-0">
+        <button
+          onClick={onDispatch}
+          disabled={selectedCount === 0 || dispatching}
+          className="btn-go w-full py-2.5 text-xs font-bold font-mono tracking-wide uppercase"
+        >
+          <Send size={15} />
+          {dispatching ? 'DISPATCHING TRANSACTION...' : `DISPATCH SELECTED (${selectedCount})`}
+        </button>
       </div>
     </div>
   );

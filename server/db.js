@@ -20,6 +20,7 @@ class EmbeddedSpatialDB {
     this.shipments = new Map();
     this.assignments = new Map();
     this.routeCache = new Map();
+    this.optimizationLogs = new Map();
     this.locks = new Set(); // Row locks for FOR UPDATE simulation
   }
 
@@ -78,8 +79,11 @@ class EmbeddedSpatialDB {
       if (pickupDetourKm > maxDetourKm || deliveryDetourKm > maxDetourKm) continue;
 
       // Line location fraction (0.0 to 1.0 along the route)
-      const pickupFraction = turf.lineLocatePoint(routeLine, pickupPt);
-      const deliveryFraction = turf.lineLocatePoint(routeLine, deliveryPt);
+      const totalLen = turf.length(routeLine, { units: 'kilometers' }) || 1;
+      const pickupNp = turf.nearestPointOnLine(routeLine, pickupPt, { units: 'kilometers' });
+      const deliveryNp = turf.nearestPointOnLine(routeLine, deliveryPt, { units: 'kilometers' });
+      const pickupFraction = (pickupNp.properties.location || 0) / totalLen;
+      const deliveryFraction = (deliveryNp.properties.location || 0) / totalLen;
 
       // Time window checks if provided
       if (s.pickup_window_start && truck.departure_time && new Date(s.pickup_window_start) > new Date(truck.departure_time)) {

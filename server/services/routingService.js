@@ -1,6 +1,7 @@
 import { createClient } from 'redis';
 import { pool, isPostgresAvailable, embeddedDb } from '../db.js';
-import { buildStraightLineFallback, nearestNeighborFallbackSequence } from './spatialService.js';
+import { getCoordinates, buildStraightLineFallback, nearestNeighborFallbackSequence } from './spatialService.js';
+import * as turf from '@turf/turf';
 
 // Redis Client Setup (Optional - degrades to memory cache if Redis unavailable)
 const redis = createClient({
@@ -50,7 +51,6 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
 export async function getCorridor(originName, destinationName, originPt, destPt) {
   const cacheKey = `corridor:${originName}:${destinationName}`;
 
-  // 1. Redis Cache Check
   if (isRedisConnected) {
     try {
       const cached = await redis.get(cacheKey);
@@ -62,7 +62,6 @@ export async function getCorridor(originName, destinationName, originPt, destPt)
     return { source: 'memory-cache', geometry: memoryCache.get(cacheKey) };
   }
 
-  // 2. Persistent Database Cache Check (PostgreSQL or Embedded DB)
   if (isPostgresAvailable) {
     try {
       const dbCached = await pool.query(
@@ -82,14 +81,13 @@ export async function getCorridor(originName, destinationName, originPt, destPt)
     return { source: 'embedded-db-cache', geometry: lineString };
   }
 
-  // 3. Live OpenRouteService (ORS) API Call
   const orsApiKey = process.env.ORS_API_KEY;
   const orsUrl = process.env.ORS_DIRECTIONS_URL || 'https://api.openrouteservice.org/v2/directions/driving-car/geojson';
 
   if (orsApiKey) {
     try {
-      const originCoords = originPt?.coordinates || [76.2711, 9.9312];
-      const destCoords = destPt?.coordinates || [80.2707, 13.0827];
+      const originCoords = getCoordinates(originPt) || [76.2711, 9.9312];
+      const destCoords = getCoordinates(destPt) || [80.2707, 13.0827];
 
       const orsResponse = await fetchWithTimeout(
         orsUrl,
@@ -108,7 +106,6 @@ export async function getCorridor(originName, destinationName, originPt, destPt)
 
       const lineString = orsResponse?.features?.[0]?.geometry || orsResponse?.geometry;
       if (lineString) {
-        // Save to DB Cache & Redis Cache
         if (isPostgresAvailable) {
           await pool.query(
             `INSERT INTO route_cache (origin_name, destination_name, route_geom)
@@ -130,7 +127,6 @@ export async function getCorridor(originName, destinationName, originPt, destPt)
     }
   }
 
-  // 4. FALLBACK: Straight-Line Corridor Interpolation (Resilience Guarantee)
   const fallbackLine = buildStraightLineFallback(originPt, destPt);
   memoryCache.set(cacheKey, fallbackLine);
   if (!isPostgresAvailable) embeddedDb.routeCache.set(cacheKey, fallbackLine);
@@ -139,41 +135,144 @@ export async function getCorridor(originName, destinationName, originPt, destPt)
 }
 
 /**
- * Call VROOM Optimization Engine with Graceful Nearest-Neighbor Fallback
+ * Fetches exact multi-stop road polyline geometry from ORS Directions API
+ * given an ordered list of waypoints [[lng, lat], [lng, lat], ...]
  */
-export async function callVroomWithFallback(truckId, shipments) {
-  const vroomUrl = process.env.VROOM_URL || 'http://localhost:3000';
+export async function getMultiStopDirections(orderedWaypoints) {
+  const orsApiKey = process.env.ORS_API_KEY;
+  const orsUrl = process.env.ORS_DIRECTIONS_URL || 'https://api.openrouteservice.org/v2/directions/driving-car/geojson';
 
-  try {
-    const payload = {
-      jobs: shipments.map((s, index) => ({
-        id: index + 1,
-        location: s.pickup_geom?.coordinates || [76.2711, 9.9312],
-        pickup: [s.weight_kg],
-        delivery: [s.weight_kg],
-      })),
-      vehicles: [
+  if (orsApiKey && orderedWaypoints && orderedWaypoints.length >= 2) {
+    try {
+      const response = await fetchWithTimeout(
+        orsUrl,
         {
-          id: 1,
-          start: [76.2711, 9.9312], // Truck Origin
-          end: [80.2707, 13.0827],   // Truck Destination
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': orsApiKey,
+          },
+          body: JSON.stringify({
+            coordinates: orderedWaypoints,
+          }),
         },
-      ],
-    };
+        6000
+      );
 
-    const vroomResult = await fetchWithTimeout(
-      vroomUrl,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-      6000
-    );
-
-    return { source: 'vroom-live-api', ...vroomResult };
-  } catch (err) {
-    console.warn('⚠️  VROOM API unavailable. Falling back to Nearest-Neighbor sequencing heuristic.', err.message);
-    return nearestNeighborFallbackSequence([76.2711, 9.9312], shipments);
+      const lineGeometry = response?.features?.[0]?.geometry || response?.geometry;
+      if (lineGeometry) {
+        return { source: 'ors-multi-stop-directions', geometry: lineGeometry };
+      }
+    } catch (err) {
+      console.warn('⚠️  Multi-stop ORS Directions call failed. Using interpolated polyline fallback.', err.message);
+    }
   }
+
+  // Fallback: Segment-by-segment straight-line interpolation
+  const line = turf.lineString(orderedWaypoints);
+  return { source: 'multi-stop-fallback', geometry: line.geometry };
+}
+
+/**
+ * Call OpenRouteService VROOM Optimization API (Path A) with paired pickup/delivery shipments,
+ * followed by ORS Directions API multi-stop routing to generate exact road polyline.
+ */
+export async function callVroomWithFallback(truck, shipments) {
+  const orsApiKey = process.env.ORS_API_KEY;
+  const orsOptUrl = process.env.ORS_OPTIMIZATION_URL || 'https://api.openrouteservice.org/optimization';
+
+  const truckOriginCoords = getCoordinates(truck?.origin_point) || [76.2711, 9.9312];
+  const truckDestCoords = getCoordinates(truck?.destination_point) || [80.2707, 13.0827];
+
+  if (orsApiKey && shipments && shipments.length > 0) {
+    try {
+      const payload = {
+        vehicles: [
+          {
+            id: 1,
+            profile: 'driving-hgv', // Heavy goods vehicle profile
+            start: [truckOriginCoords[0], truckOriginCoords[1]], // [lng, lat]
+            end: [truckDestCoords[0], truckDestCoords[1]],       // [lng, lat]
+            capacity: [Math.round(Number(truck?.max_weight_kg || 18000)), Math.round(Number(truck?.max_volume_m3 || 65))],
+          },
+        ],
+        shipments: shipments.map((s, i) => {
+          const pickupCoords = getCoordinates(s.pickup_geom) || truckOriginCoords;
+          const deliveryCoords = getCoordinates(s.delivery_geom) || truckDestCoords;
+          return {
+            amount: [Math.round(Number(s.weight_kg)), Math.round(Number(s.volume_m3))],
+            pickup: {
+              id: (i + 1) * 2 - 1,
+              location: [pickupCoords[0], pickupCoords[1]], // [lng, lat]
+              service: 300,
+            },
+            delivery: {
+              id: (i + 1) * 2,
+              location: [deliveryCoords[0], deliveryCoords[1]], // [lng, lat]
+              service: 300,
+            },
+          };
+        }),
+      };
+
+      const vroomResult = await fetchWithTimeout(
+        orsOptUrl,
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': orsApiKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        },
+        6000
+      );
+
+      if (vroomResult && vroomResult.routes && vroomResult.routes.length > 0) {
+        const routeSteps = vroomResult.routes[0].steps || [];
+
+        // Extract ordered waypoints from optimization steps
+        const orderedWaypoints = routeSteps.map((step) => step.location);
+
+        // Call ORS Directions API to get full driving road polyline for the optimized stop order!
+        const multiStopRoute = await getMultiStopDirections(orderedWaypoints);
+
+        return {
+          source: 'ors-vroom-optimization-api',
+          code: vroomResult.code || 0,
+          summary: vroomResult.summary,
+          requestPayload: payload,
+          responsePayload: vroomResult,
+          steps: routeSteps,
+          orderedWaypoints,
+          optimizedRouteGeometry: multiStopRoute.geometry,
+        };
+      }
+    } catch (err) {
+      console.warn('⚠️  ORS VROOM Optimization API call failed or timed out. Falling back to Nearest-Neighbor heuristic.', err.message);
+    }
+  }
+
+  // FALLBACK: Nearest-Neighbor sequencing heuristic
+  const fallbackSeq = nearestNeighborFallbackSequence(truckOriginCoords, shipments);
+
+  // Extract ordered waypoints for fallback sequence
+  const orderedWaypoints = [truckOriginCoords];
+  shipments.forEach((s) => {
+    const p = getCoordinates(s.pickup_geom);
+    const d = getCoordinates(s.delivery_geom);
+    if (p) orderedWaypoints.push(p);
+    if (d) orderedWaypoints.push(d);
+  });
+  orderedWaypoints.push(truckDestCoords);
+
+  const fallbackPolyline = await getMultiStopDirections(orderedWaypoints);
+
+  return {
+    ...fallbackSeq,
+    requestPayload: { truck, shipments },
+    responsePayload: fallbackSeq,
+    orderedWaypoints,
+    optimizedRouteGeometry: fallbackPolyline.geometry,
+  };
 }

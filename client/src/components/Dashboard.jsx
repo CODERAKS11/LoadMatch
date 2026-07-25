@@ -1,16 +1,20 @@
 import React, { useState, useEffect } from 'react';
+import HeaderBar from './HeaderBar.jsx';
+import MileMarkerStrip from './MileMarkerStrip.jsx';
 import TruckSelector from './TruckSelector.jsx';
 import ShipmentTable from './ShipmentTable.jsx';
 import MapView from './MapView.jsx';
 import MetricsPanel from './MetricsPanel.jsx';
-import { Layers, ShieldCheck } from 'lucide-react';
 
 export default function Dashboard() {
-  const [truck, setTruck] = useState(null);
-  const [maxDetourKm, setMaxDetourKm] = useState(15);
+  const [trucks, setTrucks] = useState([]);
+  const [selectedTruck, setSelectedTruck] = useState(null);
+  const [maxDetourKm, setMaxDetourKm] = useState(20);
   const [searchLoading, setSearchLoading] = useState(false);
+
   const [candidates, setCandidates] = useState([]);
   const [routeGeometry, setRouteGeometry] = useState(null);
+  const [activeOptimizedRoute, setActiveOptimizedRoute] = useState(null);
   const [metrics, setMetrics] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
 
@@ -18,7 +22,7 @@ export default function Dashboard() {
   const [dispatchResult, setDispatchResult] = useState(null);
   const [dispatchError, setDispatchError] = useState(null);
 
-  // Fetch registered truck on initial mount
+  // Fetch initial fleet manifest on mount
   useEffect(() => {
     fetchTrucks();
   }, []);
@@ -28,19 +32,32 @@ export default function Dashboard() {
       const res = await fetch('/api/trucks');
       const data = await res.json();
       if (data && data.length > 0) {
-        setTruck(data[0]);
-        // Trigger initial corridor search
+        setTrucks(data);
+        setSelectedTruck(data[0]);
+        // Run corridor search
         handleSearch(data[0].id, maxDetourKm);
       }
     } catch (err) {
-      console.error('Failed to load trucks:', err);
+      console.error('Failed to load fleet manifest:', err);
     }
   };
 
-  const handleSearch = async (truckId = truck?.id, detourKm = maxDetourKm) => {
+  const fetchTrucksOnly = async () => {
+    try {
+      const res = await fetch('/api/trucks');
+      const data = await res.json();
+      if (data && data.length > 0) {
+        setTrucks(data);
+        setSelectedTruck(data[0]);
+      }
+    } catch (err) {
+      console.error('Failed to update truck status:', err);
+    }
+  };
+
+  const handleSearch = async (truckId = selectedTruck?.id, detourKm = maxDetourKm) => {
     if (!truckId) return;
     setSearchLoading(true);
-    setDispatchResult(null);
     setDispatchError(null);
 
     try {
@@ -62,7 +79,7 @@ export default function Dashboard() {
         });
         setSelectedIds([]);
       } else {
-        console.error('Search error:', data.error);
+        console.error('Corridor search error:', data.error);
       }
     } catch (err) {
       console.error('Failed to run corridor search:', err);
@@ -87,6 +104,8 @@ export default function Dashboard() {
 
   const handleResetSeed = async () => {
     try {
+      setActiveOptimizedRoute(null);
+      setDispatchResult(null);
       await fetch('/api/shipments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -99,19 +118,18 @@ export default function Dashboard() {
   };
 
   const handleDispatch = async () => {
-    if (selectedIds.length === 0 || !truck) return;
+    if (selectedIds.length === 0 || !selectedTruck) return;
     setDispatching(true);
-    setDispatchResult(null);
     setDispatchError(null);
 
-    const idempotencyKey = `dispatch-${truck.id}-${Date.now()}`;
+    const idempotencyKey = `dispatch-${selectedTruck.id}-${Date.now()}`;
 
     try {
       const res = await fetch('/api/corridor/dispatch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          truckId: truck.id,
+          truckId: selectedTruck.id,
           shipmentIds: selectedIds,
           idempotencyKey,
         }),
@@ -121,81 +139,86 @@ export default function Dashboard() {
 
       if (res.ok) {
         setDispatchResult(data);
-        // Refresh truck and candidate recommendations
-        await fetchTrucks();
+        if (data.optimizedRouteGeometry) {
+          setActiveOptimizedRoute(data.optimizedRouteGeometry);
+        }
+        // Update truck capacity gauges WITHOUT clearing the map route!
+        await fetchTrucksOnly();
+      } else if (res.status === 409) {
+        setDispatchError(data.error || 'Selected cargo was already assigned by another dispatcher.');
       } else {
         setDispatchError(data.error || 'Dispatch operation failed');
       }
     } catch (err) {
-      setDispatchError('Network or server error during dispatch');
+      setDispatchError('Network error during dispatch execution');
     } finally {
       setDispatching(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#0b0f19] text-gray-100 p-4 md:p-6">
-      {/* Header Bar */}
-      <header className="flex flex-col md:flex-row items-start md:items-center justify-between pb-4 mb-6 border-b border-gray-800/80 gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 shadow-lg shadow-blue-500/20 text-white">
-              <Layers size={24} />
-            </div>
-            <div>
-              <h1 className="text-2xl font-black tracking-tight text-white flex items-center gap-3">
-                FreightSync <span className="gradient-text text-lg">Decision-Support System</span>
-              </h1>
-              <p className="text-xs text-gray-400">
-                Human-in-the-loop corridor cargo matching & concurrency-safe dispatch engine
-              </p>
-            </div>
+    <div className="min-h-screen bg-[#0D1420] text-[#E8ECF2] flex flex-col justify-between">
+      {/* 1. Header Bar */}
+      <div>
+        <HeaderBar
+          trucks={trucks}
+          selectedTruck={selectedTruck}
+          onSelectTruck={(tr) => {
+            setSelectedTruck(tr);
+            setActiveOptimizedRoute(null);
+            handleSearch(tr.id, maxDetourKm);
+          }}
+          onResetSeed={handleResetSeed}
+        />
+
+        {/* 2. Signature Element: Mile-Marker Strip Ribbon */}
+        <MileMarkerStrip
+          candidates={candidates}
+          selectedIds={selectedIds}
+          onToggleSelect={handleToggleSelect}
+          isSearching={searchLoading}
+        />
+
+        {/* 3. Main Operational Grid */}
+        <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left Column (5/12): Vehicle Manifest + Ranked Candidates Table */}
+          <div className="lg:col-span-5 flex flex-col">
+            <TruckSelector
+              truck={selectedTruck}
+              maxDetourKm={maxDetourKm}
+              setMaxDetourKm={setMaxDetourKm}
+              onSearch={() => handleSearch(selectedTruck?.id, maxDetourKm)}
+              loading={searchLoading}
+            />
+
+            <ShipmentTable
+              candidates={candidates}
+              selectedIds={selectedIds}
+              onToggleSelect={handleToggleSelect}
+              onSelectAll={handleSelectAll}
+              onDispatch={handleDispatch}
+              onResetSeed={handleResetSeed}
+              dispatching={dispatching}
+              dispatchResult={dispatchResult}
+              dispatchError={dispatchError}
+            />
+          </div>
+
+          {/* Right Column (7/12): Highway Corridor Route Map */}
+          <div className="lg:col-span-7">
+            <MapView
+              routeGeometry={routeGeometry}
+              optimizedRouteGeometry={activeOptimizedRoute}
+              candidates={candidates}
+              selectedIds={selectedIds}
+              maxDetourKm={maxDetourKm}
+            />
           </div>
         </div>
-
-        <div className="flex items-center gap-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs font-medium text-emerald-400">
-          <ShieldCheck size={16} />
-          Pessimistic Row Locking (`FOR UPDATE`) Active
-        </div>
-      </header>
-
-      {/* Operational Metrics Panel */}
-      <MetricsPanel metrics={metrics} />
-
-      {/* Main Grid Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column (5/12): Truck Controls + Candidate Table */}
-        <div className="lg:col-span-5 flex flex-col">
-          <TruckSelector
-            truck={truck}
-            maxDetourKm={maxDetourKm}
-            setMaxDetourKm={setMaxDetourKm}
-            onSearch={() => handleSearch(truck?.id, maxDetourKm)}
-            onResetSeed={handleResetSeed}
-            loading={searchLoading}
-          />
-
-          <ShipmentTable
-            candidates={candidates}
-            selectedIds={selectedIds}
-            onToggleSelect={handleToggleSelect}
-            onSelectAll={handleSelectAll}
-            onDispatch={handleDispatch}
-            dispatching={dispatching}
-            dispatchResult={dispatchResult}
-            dispatchError={dispatchError}
-          />
-        </div>
-
-        {/* Right Column (7/12): Leaflet Map View */}
-        <div className="lg:col-span-7">
-          <MapView
-            routeGeometry={routeGeometry}
-            candidates={candidates}
-            selectedIds={selectedIds}
-          />
-        </div>
       </div>
+
+      {/* 4. Systems Telemetry Footer */}
+      <MetricsPanel metrics={metrics} />
     </div>
   );
 }

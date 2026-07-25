@@ -112,7 +112,8 @@ Seeds realistic synthetic cargo along the Kochi–Salem–Bangalore–Chennai co
 
 - `assumed_profit` is a synthetic value calculated via stated formula `(base_rate_per_km * distance) + (weight_kg * rate_per_kg)`, not real financial or spot-market freight rate data.
 - Corridor detour distance uses PostGIS geometric distance as a proxy for real road-network detour — not an actual routing-engine recalculation for every candidate (that would be prohibitively slow to run per-shipment; ORS/VROOM are only invoked for the final confirmed sequence, not for scoring every candidate).
-- The nearest-neighbor fallback sequence used when VROOM is unavailable is a simple heuristic, explicitly not claimed as optimal.
+- VROOM route sequencing is powered by OpenRouteService's Optimization API (`https://api.openrouteservice.org/optimization`), passing paired pickup/delivery locations (`[longitude, latitude]`) per shipment for heavy goods vehicles (`driving-hgv`).
+- The nearest-neighbor fallback sequence used when ORS VROOM API is unavailable is a simple heuristic, explicitly not claimed as optimal.
 - Scoring weights (0.4 / 0.4 / 0.2) are a reasonable starting configuration, not derived from real operational data.
 
 ---
