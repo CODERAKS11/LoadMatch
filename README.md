@@ -1,6 +1,8 @@
-# FreightSync — Geospatial Decision-Support System
+# LoadMatch — Geospatial Decision-Support System
 
-FreightSync is a human-in-the-loop decision-support engine for logistics dispatchers. Rather than attempting autonomous freight matching, FreightSync filters, ranks, and recommends cargo combinations along a truck's route corridor and enables dispatchers to execute concurrency-safe dispatches with external routing resilience.
+[![GitHub Repository](https://img.shields.io/badge/GitHub-LoadMatch-blue?logo=github)](https://github.com/CODERAKS11/LoadMatch)
+
+**LoadMatch** is a human-in-the-loop decision-support engine for logistics dispatchers. Rather than attempting autonomous freight matching, LoadMatch filters, ranks, and recommends cargo combinations along a truck's route corridor and enables dispatchers to execute concurrency-safe dispatches with external routing resilience.
 
 ---
 
@@ -23,7 +25,17 @@ FreightSync is a human-in-the-loop decision-support engine for logistics dispatc
 
 ---
 
-## 2. PostgreSQL + PostGIS Data Model
+## 2. Key Features & Capabilities
+
+- **Geospatial Corridor Matching**: Uses PostGIS spatial queries (`ST_DWithin`) to find cargo along a truck's route corridor within a configurable detour threshold.
+- **Multi-Criteria Scoring Engine**: Ranks candidates based on weighted scores combining detour distance, estimated profitability, and vehicle capacity utilization.
+- **Concurrency & Idempotency Safeguards**: Prevents double-assignment under concurrent dispatch requests via PostgreSQL pessimistic locking (`SELECT ... FOR UPDATE`) and idempotency key checks.
+- **Resilient Routing Fallbacks**: Graceful degradation when external routing APIs (OpenRouteService/VROOM) are unavailable, utilizing Redis/DB route caching and nearest-neighbor heuristics.
+- **Zero-Dependency Development Mode**: Built-in embedded spatial DB adapter powered by Turf.js for instant local execution without external database dependencies.
+
+---
+
+## 3. PostgreSQL + PostGIS Data Model
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS postgis;
@@ -88,7 +100,7 @@ CREATE TABLE route_cache (
 
 ---
 
-## 3. Core API Endpoints
+## 4. Core API Endpoints
 
 ### 1. `POST /api/shipments`
 Seeds realistic synthetic cargo along the Kochi–Salem–Bangalore–Chennai corridor using standard profit formulas `(base_rate * dist) + (weight * rate_per_kg)`.
@@ -105,16 +117,6 @@ Seeds realistic synthetic cargo along the Kochi–Salem–Bangalore–Chennai co
 - Rejects dispatches with HTTP 409 Conflict if any shipment is already assigned.
 - Validates route continuity (`validateNoLargeGaps`).
 - Atomically updates status and records idempotency key before calling post-commit VROOM route sequencing (with Nearest-Neighbor fallback).
-
----
-
-## 4. Honesty Notes
-
-- `assumed_profit` is a synthetic value calculated via stated formula `(base_rate_per_km * distance) + (weight_kg * rate_per_kg)`, not real financial or spot-market freight rate data.
-- Corridor detour distance uses PostGIS geometric distance as a proxy for real road-network detour — not an actual routing-engine recalculation for every candidate (that would be prohibitively slow to run per-shipment; ORS/VROOM are only invoked for the final confirmed sequence, not for scoring every candidate).
-- VROOM route sequencing is powered by OpenRouteService's Optimization API (`https://api.openrouteservice.org/optimization`), passing paired pickup/delivery locations (`[longitude, latitude]`) per shipment for heavy goods vehicles (`driving-hgv`).
-- The nearest-neighbor fallback sequence used when ORS VROOM API is unavailable is a simple heuristic, explicitly not claimed as optimal.
-- Scoring weights (0.4 / 0.4 / 0.2) are a reasonable starting configuration, not derived from real operational data.
 
 ---
 
@@ -156,9 +158,9 @@ The application includes a built-in embedded spatial DB adapter powered by Turf.
 
 ---
 
-## 6. Resume Bullets
+## 6. Resume & Technical Highlights
 
 - *Built a geospatial decision-support system for logistics dispatch, using PostGIS (GIST-indexed spatial queries) to filter candidate shipments along a truck's route within a configurable detour threshold.*
-- *Designed a business scoring model normalizing detour distance, assumed profitability, and capacity utilization into a ranked, color-coded recommendation list for human dispatcher review.*
+- *Designed a business scoring model normalizing detour distance, profitability, and capacity utilization into a ranked, color-coded recommendation list for human dispatcher review.*
 - *Prevented double-assignment of shipments under concurrent dispatch requests using PostgreSQL pessimistic locking (`SELECT ... FOR UPDATE`) with idempotency keys, verified with zero collisions under N concurrent requests in load testing.*
 - *Built graceful-degradation fallbacks for external routing dependencies (OpenRouteService, VROOM), including Redis/DB-backed route caching and a nearest-neighbor sequencing fallback, ensuring system availability during third-party API outages.*

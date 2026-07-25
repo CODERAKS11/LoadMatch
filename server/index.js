@@ -25,7 +25,7 @@ app.get('/health', (req, res) => {
   res.json({
     status: 'online',
     timestamp: new Date().toISOString(),
-    service: 'FreightSync Decision-Support Engine',
+    service: 'LoadMatch Decision-Support Engine',
   });
 });
 
@@ -36,7 +36,7 @@ async function startServer() {
 
   app.listen(PORT, () => {
     console.log(`
-🚀 FreightSync Engine Server running on http://localhost:${PORT}
+🚀 LoadMatch Engine Server running on http://localhost:${PORT}
 📍 3 Core Endpoints Ready:
    1. POST /api/shipments       - Seed/Manage Cargo
    2. POST /api/corridor/search  - Geospatial Corridor Match & Business Scoring

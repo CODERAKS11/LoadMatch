@@ -1,4 +1,4 @@
--- FreightSync PostgreSQL + PostGIS Schema
+-- LoadMatch PostgreSQL + PostGIS Schema
 CREATE EXTENSION IF NOT EXISTS postgis;
 
 CREATE TABLE IF NOT EXISTS trucks (

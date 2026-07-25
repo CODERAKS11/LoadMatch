@@ -6,7 +6,7 @@ const { Pool } = pg;
 
 // PostgreSQL Connection Pool (Optional - degrades to embedded spatial engine if DB unreachable)
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/freightsync',
+  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/loadmatch',
   idleTimeoutMillis: 5000,
   connectionTimeoutMillis: 2000,
 });

@@ -11,7 +11,7 @@ export default function HeaderBar({ trucks, selectedTruck, onSelectTruck, onRese
         </div>
         <div>
           <h1 className="font-display font-extrabold text-xl tracking-tight leading-none text-[#E8ECF2]">
-            freight<span className="text-[#F0C443]">sync</span>
+            load<span className="text-[#F0C443]">match</span>
           </h1>
           <span className="eyebrow text-[9px] text-[#8994A8] tracking-widest block mt-0.5">
             DISPATCHER CONTROL CONSOLE v2.4

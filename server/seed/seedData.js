@@ -40,7 +40,7 @@ export function calculateAssumedProfit(originCoords, destCoords, weightKg) {
  * Seeds initial trucks and 30+ realistic candidate shipments along the Kochi-Chennai corridor.
  */
 export async function seedInitialData() {
-  console.log('🌱 Seeding FreightSync cargo and truck database...');
+  console.log('🌱 Seeding LoadMatch cargo and truck database...');
 
   // Default Primary Truck: Kochi to Chennai
   const defaultTruck = {

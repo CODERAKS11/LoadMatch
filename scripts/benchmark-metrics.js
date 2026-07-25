@@ -1,7 +1,7 @@
 const API_BASE = process.env.API_BASE || 'http://localhost:4000/api';
 
 async function runBenchmarkMetrics() {
-  console.log('📈 FreightSync Operational Performance & Resiliency Benchmarks');
+  console.log('📈 LoadMatch Operational Performance & Resiliency Benchmarks');
   console.log('================================================================');
 
   const truckId = '11111111-1111-1111-1111-111111111111';
