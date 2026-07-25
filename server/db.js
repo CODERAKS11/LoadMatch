@@ -1,14 +1,24 @@
 import pg from 'pg';
 import * as turf from '@turf/turf';
 import { v4 as uuidv4 } from 'uuid';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const { Pool } = pg;
 
+const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:NWeN9wxGiY_Aw3m@db.bkfxvbamporuzjbjgcfc.supabase.co:5432/postgres';
+const isRemoteDb = connectionString.includes('supabase') || connectionString.includes('neon') || connectionString.includes('render');
+
 // PostgreSQL Connection Pool (Optional - degrades to embedded spatial engine if DB unreachable)
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/loadmatch',
-  idleTimeoutMillis: 5000,
-  connectionTimeoutMillis: 2000,
+  connectionString,
+  idleTimeoutMillis: 10000,
+  connectionTimeoutMillis: 10000,
+  ssl: isRemoteDb ? { rejectUnauthorized: false } : false,
 });
 
 let isPostgresAvailable = false;
@@ -116,17 +126,18 @@ class EmbeddedSpatialDB {
 
 export const embeddedDb = new EmbeddedSpatialDB();
 
-// Test connection on startup
+// Test connection and initialize schema on startup
 export async function initializeDatabase() {
   try {
     const client = await pool.connect();
-    await client.query('SELECT 1');
+    const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+    await client.query(schemaSql);
     client.release();
     isPostgresAvailable = true;
-    console.log('✅ Connected to live PostgreSQL + PostGIS database');
+    console.log('✅ Connected & initialized live PostgreSQL + PostGIS database (Supabase)');
   } catch (err) {
     isPostgresAvailable = false;
-    console.warn('⚠️  PostgreSQL connection failed. Fallback to Embedded Spatial DB Engine (Turf.js mode).');
+    console.warn('⚠️  PostgreSQL connection failed. Fallback to Embedded Spatial DB Engine (Turf.js mode). Reason:', err.message);
   }
 }
 
