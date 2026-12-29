@@ -10,16 +10,16 @@ const __dirname = path.dirname(__filename);
 
 const { Pool } = pg;
 
-const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:NWeN9wxGiY_Aw3m@db.bkfxvbamporuzjbjgcfc.supabase.co:5432/postgres';
-const isRemoteDb = connectionString.includes('supabase') || connectionString.includes('neon') || connectionString.includes('render');
+const connectionString = process.env.DATABASE_URL?.trim();
+const isRemoteDb = !!connectionString && (connectionString.includes('supabase') || connectionString.includes('neon') || connectionString.includes('render'));
 
 // PostgreSQL Connection Pool (Optional - degrades to embedded spatial engine if DB unreachable)
-const pool = new Pool({
+const pool = connectionString ? new Pool({
   connectionString,
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 10000,
   ssl: isRemoteDb ? { rejectUnauthorized: false } : false,
-});
+}) : null;
 
 let isPostgresAvailable = false;
 
@@ -128,6 +128,11 @@ export const embeddedDb = new EmbeddedSpatialDB();
 
 // Test connection and initialize schema on startup
 export async function initializeDatabase() {
+  if (!pool) {
+    isPostgresAvailable = false;
+    console.warn('DATABASE_URL is not set. Using the embedded spatial demo engine.');
+    return;
+  }
   try {
     const client = await pool.connect();
     const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
